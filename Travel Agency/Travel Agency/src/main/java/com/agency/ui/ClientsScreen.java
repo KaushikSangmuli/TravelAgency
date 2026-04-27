@@ -1,0 +1,392 @@
+package com.agency.ui;
+
+import com.agency.data.ClientData;
+import com.agency.data.TripData;
+import com.agency.model.Client;
+import com.agency.model.Trip;
+import javafx.beans.property.SimpleIntegerProperty;
+import javafx.collections.FXCollections;
+import javafx.collections.transformation.FilteredList;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.*;
+import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.*;
+
+public class ClientsScreen {
+
+    private static final int PAGE_SIZE = 8;
+
+    public static VBox getView() {
+        VBox root = new VBox(20);
+        root.getStyleClass().add("client-root");
+        showClientList(root);
+        return root;
+    }
+
+    public static VBox getAddClientViewDirect() {
+        VBox root = new VBox(22);
+        root.getStyleClass().add("client-root");
+        showClientForm(root, null);
+        return root;
+    }
+
+    private static void showClientList(VBox root) {
+        root.getChildren().clear();
+
+        HBox header = new HBox();
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        Label title = new Label("Clients");
+        title.getStyleClass().add("client-title");
+
+        Button addBtn = new Button("+ Add New Client");
+        addBtn.getStyleClass().add("client-add-btn");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        header.getChildren().addAll(title, spacer, addBtn);
+
+        TextField search = new TextField();
+        search.setPromptText("Search clients...");
+        search.getStyleClass().add("client-search");
+
+        FilteredList<Client> filteredClients = new FilteredList<>(ClientData.clients, p -> true);
+
+        TableView<Client> table = new TableView<>();
+        table.getStyleClass().add("client-table");
+        table.setPlaceholder(new Label("No clients available"));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+        TableColumn<Client, Number> idCol = new TableColumn<>("ID");
+        idCol.setCellValueFactory(c -> new SimpleIntegerProperty(filteredClients.indexOf(c.getValue()) + 1));
+
+        TableColumn<Client, String> nameCol = new TableColumn<>("Name");
+        nameCol.setCellValueFactory(new PropertyValueFactory<>("name"));
+
+        TableColumn<Client, String> phoneCol = new TableColumn<>("Phone");
+        phoneCol.setCellValueFactory(new PropertyValueFactory<>("phone"));
+
+        TableColumn<Client, String> emailCol = new TableColumn<>("Email");
+        emailCol.setCellValueFactory(new PropertyValueFactory<>("email"));
+
+        TableColumn<Client, String> cityCol = new TableColumn<>("City");
+        cityCol.setCellValueFactory(new PropertyValueFactory<>("city"));
+
+        TableColumn<Client, Void> detailsCol = new TableColumn<>("Details");
+
+        detailsCol.setCellFactory(col -> new TableCell<>() {
+            private final Button viewBtn = new Button("View");
+            private final HBox box = new HBox(viewBtn);
+
+            {
+                viewBtn.getStyleClass().add("view-details-btn");
+
+                box.setAlignment(Pos.CENTER); // 🔥 THIS CENTERS IT
+
+                viewBtn.setOnAction(e -> {
+                    Client client = getTableView().getItems().get(getIndex());
+                    showClientDetails(root, client);
+                });
+            }
+
+            @Override
+            protected void updateItem(Void item, boolean empty) {
+                super.updateItem(item, empty);
+                setGraphic(empty ? null : box);
+            }
+        });
+        TableColumn<Client, Void> actionCol = new TableColumn<>("Actions");
+        actionCol.setCellFactory(col -> new TableCell<>() {
+            private final Button editBtn = createIconButton("/icons/edit.png", "✎", "edit-btn");
+            private final Button deleteBtn = createIconButton("/icons/delete.png", "🗑", "delete-btn");
+            private final HBox box = new HBox(12, editBtn, deleteBtn);
+
+            {
+                box.setAlignment(Pos.CENTER);
+
+                editBtn.setOnAction(e -> {
+                    Client client = getTableView().getItems().get(getIndex());
+                    showClientForm(root, client);
+                });
+
+                deleteBtn.setOnAction(e -> {
+                    Client client = getTableView().getItems().get(getIndex());
+                    ClientData.clients.remove(client);
+                    showClientList(root);
+                });
+            }
+
+            @Override
+            protected void updateItem(Void item, boolean empty) {
+                super.updateItem(item, empty);
+                setGraphic(empty ? null : box);
+                setAlignment(Pos.CENTER);
+            }
+        });
+
+        table.getColumns().addAll(idCol, nameCol, phoneCol, emailCol, cityCol, detailsCol, actionCol);
+
+        Button prevBtn = new Button("‹ Prev");
+        Button nextBtn = new Button("Next ›");
+        Label pageInfo = new Label();
+
+        prevBtn.getStyleClass().add("page-btn");
+        nextBtn.getStyleClass().add("page-btn");
+        pageInfo.getStyleClass().add("page-info");
+
+        HBox pagination = new HBox(12, prevBtn, pageInfo, nextBtn);
+        pagination.setAlignment(Pos.CENTER_RIGHT);
+        pagination.getStyleClass().add("pagination-box");
+
+        int[] currentPage = {0};
+
+        Runnable updateTable = () -> {
+            int total = filteredClients.size();
+            int pageCount = Math.max(1, (int) Math.ceil((double) total / PAGE_SIZE));
+
+            if (currentPage[0] >= pageCount) currentPage[0] = pageCount - 1;
+            if (currentPage[0] < 0) currentPage[0] = 0;
+
+            int from = currentPage[0] * PAGE_SIZE;
+            int to = Math.min(from + PAGE_SIZE, total);
+
+            table.setItems(FXCollections.observableArrayList(filteredClients.subList(from, to)));
+
+            pageInfo.setText("Page " + (currentPage[0] + 1) + " of " + pageCount);
+            prevBtn.setDisable(currentPage[0] == 0);
+            nextBtn.setDisable(currentPage[0] >= pageCount - 1);
+        };
+
+        search.textProperty().addListener((obs, oldVal, newVal) -> {
+            String keyword = newVal.toLowerCase().trim();
+
+            filteredClients.setPredicate(client -> {
+                if (keyword.isEmpty()) return true;
+
+                return client.getName().toLowerCase().contains(keyword)
+                        || client.getPhone().toLowerCase().contains(keyword)
+                        || client.getEmail().toLowerCase().contains(keyword)
+                        || client.getCity().toLowerCase().contains(keyword);
+            });
+
+            currentPage[0] = 0;
+            updateTable.run();
+        });
+
+        prevBtn.setOnAction(e -> {
+            currentPage[0]--;
+            updateTable.run();
+        });
+
+        nextBtn.setOnAction(e -> {
+            currentPage[0]++;
+            updateTable.run();
+        });
+
+        addBtn.setOnAction(e -> showClientForm(root, null));
+
+        updateTable.run();
+
+        VBox tableWrapper = new VBox(table);
+        VBox.setVgrow(table, Priority.ALWAYS);
+        VBox.setVgrow(tableWrapper, Priority.ALWAYS);
+
+        root.getChildren().addAll(header, search, tableWrapper, pagination);
+    }
+
+    private static void showClientDetails(VBox root, Client client) {
+        root.getChildren().clear();
+
+        Button backBtn = new Button("← Back");
+        backBtn.getStyleClass().add("back-btn");
+
+        Label title = new Label("Client Details");
+        title.getStyleClass().add("client-title");
+
+        HBox header = new HBox(14, backBtn, title);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        VBox card = new VBox(14);
+        card.getStyleClass().add("panel");
+
+        Label clientTitle = new Label("Client Information");
+        clientTitle.getStyleClass().add("section-title");
+
+        Label clientInfo = new Label(
+                "Name: " + client.getName() +
+                        "\nPhone: " + client.getPhone() +
+                        "\nEmail: " + client.getEmail() +
+                        "\nCity: " + client.getCity()
+        );
+
+        Label tripsTitle = new Label("Linked Trips");
+        tripsTitle.getStyleClass().add("section-title");
+
+        VBox tripsBox = new VBox(8);
+
+        double totalPurchase = 0;
+        double totalSell = 0;
+        double totalProfit = 0;
+        int tripCount = 0;
+
+        int clientId = ClientData.clients.indexOf(client) + 1;
+
+        for (Trip trip : TripData.trips) {
+            if (trip.getClientId() == clientId) {
+                tripCount++;
+                totalPurchase += trip.getPurchaseValue();
+                totalSell += trip.getSellValue();
+                totalProfit += trip.getProfit();
+
+                tripsBox.getChildren().add(new Label(
+                        trip.getDate() + " | " +
+                                trip.getDestination() + " | " +
+                                trip.getStatus() + " | Profit: " + trip.getProfit()
+                ));
+            }
+        }
+
+        if (tripCount == 0) {
+            tripsBox.getChildren().add(new Label("No trips found for this client."));
+        }
+
+        Label totalsTitle = new Label("Business Summary");
+        totalsTitle.getStyleClass().add("section-title");
+
+        Label totals = new Label(
+                "Total Trips: " + tripCount +
+                        "\nTotal Purchase: " + totalPurchase +
+                        "\nTotal Sell: " + totalSell +
+                        "\nTotal Profit: " + totalProfit
+        );
+
+        Label docsTitle = new Label("Documents");
+        docsTitle.getStyleClass().add("section-title");
+
+        Label docs = new Label("No documents uploaded yet.");
+
+        card.getChildren().addAll(
+                clientTitle, clientInfo,
+                tripsTitle, tripsBox,
+                totalsTitle, totals,
+                docsTitle, docs
+        );
+
+        backBtn.setOnAction(e -> showClientList(root));
+
+        root.getChildren().addAll(header, card);
+    }
+
+    private static void showClientForm(VBox root, Client editClient) {
+        root.getChildren().clear();
+
+        boolean isEdit = editClient != null;
+
+        Button backBtn = new Button("← Back");
+        backBtn.getStyleClass().add("back-btn");
+
+        Label title = new Label(isEdit ? "Edit Client" : "Add New Client");
+        title.getStyleClass().add("client-title");
+
+        HBox header = new HBox(14, backBtn, title);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        GridPane form = new GridPane();
+        form.setHgap(20);
+        form.setVgap(18);
+        form.getStyleClass().add("client-form-card");
+
+        TextField name = input("Enter full name");
+        TextField phone = input("Enter phone number");
+        TextField email = input("Enter email address");
+        TextField city = input("Enter city");
+
+        if (isEdit) {
+            name.setText(editClient.getName());
+            phone.setText(editClient.getPhone());
+            email.setText(editClient.getEmail());
+            city.setText(editClient.getCity());
+        }
+
+        form.add(label("Name"), 0, 0);
+        form.add(name, 0, 1);
+        form.add(label("Phone"), 1, 0);
+        form.add(phone, 1, 1);
+        form.add(label("Email"), 0, 2);
+        form.add(email, 0, 3);
+        form.add(label("City"), 1, 2);
+        form.add(city, 1, 3);
+
+        Button save = new Button(isEdit ? "Update Client" : "Save Client");
+        save.getStyleClass().add("client-add-btn");
+
+        save.setOnAction(e -> {
+            if (name.getText().isEmpty()) {
+                alert("Client name is required");
+                return;
+            }
+
+            if (phone.getText().isEmpty()) {
+                alert("Mobile number is required");
+                return;
+            }
+
+            Client newClient = new Client(
+                    name.getText(),
+                    phone.getText(),
+                    email.getText(),
+                    city.getText()
+            );
+
+            if (isEdit) {
+                int index = ClientData.clients.indexOf(editClient);
+                ClientData.clients.set(index, newClient);
+            } else {
+                ClientData.clients.add(newClient);
+            }
+
+            showClientList(root);
+        });
+
+        backBtn.setOnAction(e -> showClientList(root));
+
+        root.getChildren().addAll(header, form, save);
+    }
+
+    private static Button createIconButton(String iconPath, String fallbackText, String styleClass) {
+        Node graphic = null;
+
+        try {
+            ImageView icon = new ImageView(new Image(ClientsScreen.class.getResource(iconPath).toExternalForm()));
+            icon.setFitWidth(16);
+            icon.setFitHeight(16);
+            graphic = icon;
+        } catch (Exception ignored) {}
+
+        Button btn = graphic == null ? new Button(fallbackText) : new Button("", graphic);
+        btn.getStyleClass().add(styleClass);
+        return btn;
+    }
+
+    private static TextField input(String prompt) {
+        TextField field = new TextField();
+        field.setPromptText(prompt);
+        field.getStyleClass().add("client-input");
+        return field;
+    }
+
+    private static Label label(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("form-label");
+        return label;
+    }
+
+    private static void alert(String msg) {
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setContentText(msg);
+        alert.show();
+    }
+}
